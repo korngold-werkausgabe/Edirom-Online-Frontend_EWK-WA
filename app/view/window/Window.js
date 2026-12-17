@@ -50,7 +50,11 @@ Ext.define('EdiromOnline.view.window.Window', {
 
     initComponent: function() {
 
-        this.addEvents('viewSwitched', 'loadInternalLink');
+        this.addEvents('viewSwitched', 'loadInternalLink', 'shareRequest');
+
+        // Configured tools come before the minimize/maximize/close tools that Ext adds itself.
+        if (this.isSharingEnabled())
+            this.tools = [this.createShareTool()].concat(this.tools || []);
 
         this.tbar = this.topbar = new EdiromOnline.view.window.TopBar(this.getTopbarConfig());
 
@@ -63,6 +67,49 @@ Ext.define('EdiromOnline.view.window.Window', {
         ];
 
         this.callParent();
+    },
+
+    /**
+     * Whether the window offers "Send to another device": only if a Connected Workspace server is
+     * configured (see EdiromDesktop, which adds the connected workspace under the same condition).
+     */
+    isSharingEnabled: function() {
+        var configController = EdiromOnline.getApplication().getController('ConfigController');
+        return !!(configController && configController.getConfig('wsURL'));
+    },
+
+    /**
+     * The "Send to another device" tool of the window header. A click fires `shareRequest`; the
+     * connected workspace controller does the rest (see controller/webComponents/EdiromConnectedWorkspace.js).
+     */
+    createShareTool: function() {
+        var me = this;
+        var label = getLangString('view.window.Window_sendToDevice');
+        var request = function(event) {
+            event.stopEvent();
+            me.fireEvent('shareRequest', me);
+        };
+
+        return {
+            xtype: 'component',
+            cls: 'ediromWindowShareTool',
+            autoEl: { tag: 'div', role: 'button', tabindex: 0, title: label, 'aria-label': label },
+            html: '<edirom-icon name="share" size="fill" aria-hidden="true"></edirom-icon>',
+            width: 16,
+            height: 16,
+            margin: '0 2 0 0',
+            listeners: {
+                click: { element: 'el', fn: request },
+                // A click on the header starts moving the window; the tool is no handle.
+                mousedown: { element: 'el', fn: function(event) { event.stopPropagation(); } },
+                keydown: {
+                    element: 'el',
+                    fn: function(event) {
+                        if (event.getKey() === event.ENTER || event.getKey() === event.SPACE) request(event);
+                    }
+                }
+            }
+        };
     },
 
     setWindowConfig: function(config) {

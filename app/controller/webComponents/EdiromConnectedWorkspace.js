@@ -30,6 +30,9 @@ Ext.define('EdiromOnline.controller.webComponents.EdiromConnectedWorkspace', {
         this.control({
             'ediromConnectedWorkspace': {
                 render: this.onRendered
+            },
+            'ediromWindow': {
+                shareRequest: this.shareWindow
             }
         });
     },
@@ -56,7 +59,85 @@ Ext.define('EdiromOnline.controller.webComponents.EdiromConnectedWorkspace', {
                 get: Ext.bind(me.getState, me),
                 apply: Ext.bind(me.applyState, me)
             });
+            if (typeof workspace.registerDocumentHandler === 'function') {
+                workspace.registerDocumentHandler({ open: Ext.bind(me.openReceivedDocument, me) });
+            }
         });
+    },
+
+    /**
+     * Hands the document of a window over to another device of the session (the window's
+     * "Send to another device" tool). The connected workspace picks the device and tells the user
+     * what happens; the window is closed only once the other device has opened the document.
+     * A device that shows one document at a time (Edirom Mobile) gives its own document back in
+     * exchange: it opens where the window was.
+     *
+     * @param {EdiromOnline.view.window.Window} win
+     */
+    shareWindow: function (win) {
+        var me = this;
+        var workspace = me.ediromConnectedWorkspace;
+        if (!workspace || typeof workspace.shareDocument !== 'function') return;
+
+        var link = win.getCurrentLink();
+        if (!link) return;
+
+        workspace.shareDocument(link).then(function (result) {
+            if (!result || result.status !== 'sent') return;
+            var place = me.getWindowPlace(win);
+            if (!win.isDestroyed) win.close();
+            if (result.returnLink) me.openReturnedDocument(result.returnLink, place);
+        });
+    },
+
+    /**
+     * Where a window is: its position (relative to the workspace, like the window configs of
+     * loadLink) and size, as it was before it was maximized, and whether it is maximized.
+     */
+    getWindowPlace: function (win) {
+        var maximized = win.maximized === true;
+        var position = maximized && win.restorePos ? win.restorePos : win.getPosition(true);
+        var size = maximized && win.restoreSize ? win.restoreSize : win.getSize();
+        return { x: position[0], y: position[1], width: size.width, height: size.height, maximized: maximized };
+    },
+
+    /** Opens a document another device gave back in exchange, in the place of the window that was sent. */
+    openReturnedDocument: function (link, place) {
+        if (!this.isOpenableLink(link)) return;
+        var windows = window.loadLink(link, { useExisting: true, x: place.x, y: place.y, width: place.width, height: place.height });
+        windows.each(function (win) {
+            // Set again: createWindow narrows a width it thinks would not fit, measuring from the position
+            // a new window would get by default rather than from this one.
+            win.setSize(place.width, place.height);
+            win.setPosition(place.x, place.y);
+            if (place.maximized) win.maximize();
+            win.toFront();
+        });
+    },
+
+    /**
+     * Opens a document another device of the session sent here: in the window that shows it
+     * already (brought to the front, at the position of the link), or in a new one.
+     *
+     * @param {String} link - The document with an optional position, e.g. xmldb:exist:///db/…/source.xml#measure12
+     * @return {Promise<{opened: Boolean, reason: String}>}
+     */
+    openReceivedDocument: function (link) {
+        // Only edition documents: loadLink would open an http(s) link of a session member in a new tab.
+        if (!this.isOpenableLink(link)) return Promise.resolve({ opened: false, reason: 'unsupportedLink' });
+
+        var windows = window.loadLink(link, { useExisting: true });
+        if (!windows || windows.getCount() === 0) return Promise.resolve({ opened: false, reason: 'notOpened' });
+
+        windows.each(function (win) {
+            if (win.minimized || win.hidden) win.show();
+            win.toFront();
+        });
+        return Promise.resolve({ opened: true });
+    },
+
+    isOpenableLink: function (link) {
+        return typeof link === 'string' && link.indexOf('xmldb:exist://') === 0;
     },
 
     /**

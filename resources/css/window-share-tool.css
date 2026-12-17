@@ -1,0 +1,30 @@
+/*
+ * "Send to another device" tool in the header of document windows
+ * (EdiromOnline.view.window.Window.createShareTool). Hand-authored CSS, not part of
+ * the compiled theme: it sits next to the Ext tool sprites and takes their colours,
+ * dark in the active window and white in inactive ones.
+ */
+.ediromWindow .ediromWindowShareTool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #333333;
+    cursor: pointer;
+    border-radius: 3px;
+}
+
+.ediromWindow.ux-desktop-inactive-win .ediromWindowShareTool {
+    color: #ffffff;
+}
+
+.ediromWindow .ediromWindowShareTool:hover,
+.ediromWindow .ediromWindowShareTool:focus-visible {
+    background-color: rgba(0, 0, 0, 0.12);
+    outline: none;
+}
+
+.ediromWindow .ediromWindowShareTool edirom-icon {
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+}
