@@ -138,11 +138,12 @@ Ext.define('EdiromOnline.controller.desktop.Desktop', {
 
         me.createNavigator();
 
+        // The Concordance Navigator always exists, from the start: hidden, unless it opens on start (edition
+        // preference) or the "connection" URL parameter names a connection. A hidden one works all the same (Ext
+        // hides windows by moving them out of sight): it follows the connection of a Connected Workspace session.
         var concNavOnStart = window.getPreference('concordance_navigator_open_on_start', true);
         var hasConnectionParam = app.activeConnection != null;
-        if ((concNavOnStart != null && concNavOnStart) || hasConnectionParam) {
-            Ext.defer(me.openConcordanceNavigator, 1000, me);
-        }
+        me.createConcordanceNavigator((concNavOnStart != null && concNavOnStart) || hasConnectionParam);
     },
 
     getLabels: function() {
@@ -510,28 +511,45 @@ Ext.define('EdiromOnline.controller.desktop.Desktop', {
         var win = me.findWindowByKind('concordance-navigator');
 
         if (win == null) {
-            win = Ext.create('EdiromOnline.view.window.concordanceNavigator.ConcordanceNavigator');
-
-            var size = me.view.workspace.getEl().getViewSize();
-            var bodyHeight = size.height - 70;
-            var x = size.width - win.width - 5;
-            var y = me.navigator.getHeight() + 10;
-
-            if (bodyHeight - win.height < y) {
-                x = size.width - me.navigator.getWidth() - win.width - 10;
-                y = bodyHeight - win.height - 5;
-            }
-
-            Ext.apply(win, { x: x, y: y });
-
-            me.addWindow(win);
-            win.show();
-
+            me.createConcordanceNavigator(true);
         } else if (me.desktop.concordanceNavigatorOpen) {
             win.hide();
         } else {
             win.show();
         }
+    },
+
+    /**
+     * Creates the Concordance Navigator window at its place on the desktop and adds it there, shown or hidden.
+     * A hidden one is rendered all the same, so that its component loads the concordances of the work and
+     * follows the connection of a Connected Workspace session, moving the open windows like a visible one.
+     * The toggle in the taskbar shows it later at this place.
+     */
+    createConcordanceNavigator: function(show) {
+        var me = this;
+        var win = Ext.create('EdiromOnline.view.window.concordanceNavigator.ConcordanceNavigator');
+
+        var size = me.view.workspace.getEl().getViewSize();
+        var bodyHeight = size.height - 70;
+        var x = size.width - win.width - 5;
+        var y = me.navigator.getHeight() + 10;
+
+        if (bodyHeight - win.height < y) {
+            x = size.width - me.navigator.getWidth() - win.width - 10;
+            y = bodyHeight - win.height - 5;
+        }
+
+        Ext.apply(win, { x: x, y: y });
+
+        me.addWindow(win);
+        if (show) {
+            win.show();
+        } else {
+            // What show() does on the first show of a floating window, without showing it. Rendering puts the
+            // component into the page and fires the render event the ConcordanceNavigator controller sets up on.
+            win.doAutoRender();
+        }
+        return win;
     },
 
     /** Opens a help or about window, brings it to the front, or closes it if it already is in front. */

@@ -64,7 +64,7 @@ Ext.define('EdiromOnline.Application', {
     activeEdition: '',
     activeWork: '', 
     activeConnection: null,
-    // The "uri" URL parameter, until the Concordance Navigator has loaded its concordances (see ConcordanceNavigator.concordancesLoaded)
+    // The "uri" URL parameter, until the Concordance Navigator has loaded its concordances (see ConcordanceNavigator.applyConcordances)
     startupUri: null,
 
     init: function () {
@@ -290,8 +290,14 @@ Ext.define('EdiromOnline.Application', {
     callFunctionOfEdition: function(win, fnName, callback, args) {
         var me = this;
 
-        var editionArgs = Ext.apply({workId: me.activeWork}, args);
         var editions = Ext.getStore('Editions');
+        // The store loads while the desktop starts (see initDataStores): a call from then on waits for it.
+        if (editions.isLoading()) {
+            editions.on('load', function() { me.callFunctionOfEdition(win, fnName, callback, args); }, me, {single: true});
+            return;
+        }
+
+        var editionArgs = Ext.apply({workId: me.activeWork}, args);
         var editionIndex = editions.find('doc', me.activeEdition);
         var edition = editions.getAt(editionIndex);
         

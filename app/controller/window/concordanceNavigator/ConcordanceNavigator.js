@@ -27,9 +27,10 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
     // (see EdiromConnectedWorkspace.js); the navigator's own window/URL-param
     // logic below never reads these.
     workspaceConnection: null,        // connection ID last reported to the session (null: none)
-    pendingWorkspaceConnection: null, // requested by the session before concordances were loaded; consumed in concordancesLoaded
+    pendingWorkspaceConnection: null, // requested by the session before concordances were loaded; consumed in applyConcordances
     concordancesReady: false,         // true once the current work's concordances were passed to the navigator
-    keepWindowsInPlace: false,        // true while a connection is selected that must not move the open windows (see concordancesLoaded)
+    keepWindowsInPlace: false,        // true while a connection is selected that must not move the open windows (see applyConcordances)
+    silentSelection: false,           // true while the navigator picks a connection on its own, which nobody chose (see applyConcordances)
 
     views: [
         'window.concordanceNavigator.ConcordanceNavigator'
@@ -59,7 +60,7 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
 
         if (me.navwin != null) {
             var app = me.application;
-            app.callFunctionOfEdition(me.navwin, 'getConcordances', Ext.bind(me.concordancesLoaded, me, [me.navwin], true));
+            app.callFunctionOfEdition(me.navwin, 'getConcordances', Ext.bind(me.concordancesLoaded, me));
         }
 
     },
@@ -72,12 +73,14 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
 
         this.navwin = win;
 
-        var app = me.application;
-        app.callFunctionOfEdition(win, 'getConcordances', Ext.bind(me.concordancesLoaded, me, [win], true));
-
         me.ediromConcordanceNavigator = document.querySelector(`#${win.id}-concordance-navigator`);
         me.ediromConcordanceNavigator.addEventListener('connection-changed', function (e) {
             me.application.fireEvent('concordanceConnectionChanged', e.detail);
+
+            // Nobody chose a connection the navigator picked on its own: it moves no window and is not
+            // the user's connection.
+            if (me.silentSelection) return;
+
             var plist = e.detail.plist;
             if (!me.keepWindowsInPlace)
                 loadLink(plist, { useExisting: true, onlyExisting: true });
@@ -99,6 +102,8 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
         me.ediromConcordanceNavigator.addEventListener('layout-change', function (e) {
             win.updateLayout();
         });
+
+        me.application.callFunctionOfEdition(win, 'getConcordances', Ext.bind(me.concordancesLoaded, me));
     },
 
     /**
@@ -112,7 +117,7 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
     /**
      * The connection the user is on right now, for links that carry it to another UI. A connection from
      * the URL that is still waiting for the navigator (application.activeConnection) counts too: it is
-     * cleared in concordancesLoaded, from then on the connection is tracked in workspaceConnection.
+     * cleared in applyConcordances, from then on the connection is tracked in workspaceConnection.
      */
     getCurrentConnection: function () {
         return this.getWorkspaceConnection() || this.application.activeConnection || null;
@@ -134,7 +139,7 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
      * connected workspace recognises it as the state the server just asked for).
      *
      * If the navigator window isn't open or its concordances aren't loaded yet, the
-     * connection is remembered and applied by concordancesLoaded. The returned promise
+     * connection is remembered and applied by applyConcordances. The returned promise
      * resolves right away in that case, and never blocks later syncs.
      *
      * @return {Promise} Resolves once the navigation was attempted
@@ -184,24 +189,40 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
         return false;
     },
 
-    concordancesLoaded: function (concordanceStore, concordanceWindow) {
+    concordancesLoaded: function (concordanceStore) {
         var me = this;
         console.log("Concordances loaded: " + concordanceStore.getCount() + " concordances");
         let concordanceStoreRaw = [];
         for (let concordance of concordanceStore.data.items) {
             concordanceStoreRaw.push(concordance.raw);
         }
+        // The window loads the component's module when it is created. The concordances are passed on once the
+        // component is defined: it then handles them right away, while applyConcordances can still tell its own
+        // selection apart from the one it asks for.
+        customElements.whenDefined('edirom-concordance-navigator').then(function () {
+            me.applyConcordances(concordanceStoreRaw);
+        });
+    },
+
+    applyConcordances: function (concordanceStoreRaw) {
+        var me = this;
         // A document that the "uri" URL parameter opened stays where its link put it. The connection from the URL
         // is selected in the navigator, but it must not move the document's window to the connection's measure
         // (switching from Edirom Mobile carries both the connection and the document, at its own position). The
         // component reports a connection while its attributes are set, so the windows are kept in place for that.
         // Any later change of the connection moves the windows as usual.
-        me.keepWindowsInPlace = !!(me.application.activeConnection && me.application.startupUri);
+        var keepForStartupUri = !!(me.application.activeConnection && me.application.startupUri);
         me.application.startupUri = null;
 
         try {
+            // The component selects a connection on its own when it gets the concordances (the first one). Nobody
+            // chose it, whether the navigator is shown or not: it neither moves the open windows nor is reported to
+            // a Connected Workspace session. A connection asked for below (URL parameter, session) is applied as usual.
+            me.silentSelection = true;
             me.ediromConcordanceNavigator.setAttribute("concordances-data", JSON.stringify(concordanceStoreRaw)); // set concordances as attribute to the web component
+            me.silentSelection = false;
             me.concordancesReady = true;
+            me.keepWindowsInPlace = keepForStartupUri;
 
             // The component reports a connection only if there is one. Tell the navigator tab there is none,
             // so that it can show its empty message.
@@ -222,6 +243,7 @@ Ext.define('EdiromOnline.controller.window.concordanceNavigator.ConcordanceNavig
             }
         } finally {
             me.keepWindowsInPlace = false;
+            me.silentSelection = false;
         }
 
         // A connection requested by the WebSocket session has now been applied (or turned out
